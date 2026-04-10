@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  # --- SPARK MASTER ---
+  light-spark-master-service:
+    build:
+      context: ./build
+      dockerfile: spark-jupyter.Dockerfile
+      target: spark-base  # Uses the stage BEFORE Jupyter is added
+    container_name: light-spark-master-container
+    user: root
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+      - "15002:15002"
+    environment:
+      - SPARK_MODE=master
+      - SPARK_LOCAL_HOSTNAME=light-spark-master-service
+    networks:
+      - data-exchange
+    command: >
+      bash -c "/opt/bitnami/spark/bin/spark-class org.apache.spark.deploy.master.Master & 
+      sleep 5; 
+      /opt/bitnami/spark/sbin/start-connect-server.sh 
+      --packages org.apache.spark:spark-connect_2.12:3.5.0,io.delta:delta-spark_2.12:3.2.0,org.apache.hadoop:hadoop-aws:3.3.4"
+#    command: >
+#      bash -c "/opt/bitnami/spark/bin/spark-class org.apache.spark.deploy.master.Master & 
+#      sleep 5; /opt/bitnami/spark/sbin/start-connect-server.sh 
+#      --packages io.delta:delta-spark_2.12:3.2.0,org.apache.hadoop:hadoop-aws:3.3.4"
+
+  # --- SPARK WORKER ---
+  light-spark-worker-service:
+    build:
+      context: ./build
+      dockerfile: spark-jupyter.Dockerfile
+      target: spark-base  # Also uses the lightweight base stage
+    container_name: light-spark-worker-container
+    user: root
+    depends_on:
+      - light-spark-master-service
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_LOCAL_HOSTNAME=light-spark-worker-container
+      - SPARK_MASTER_URL=spark://light-spark-master-service:7077
+    networks:
+      - data-exchange
+    command: >
+      /opt/bitnami/spark/bin/spark-class org.apache.spark.deploy.worker.Worker 
+      spark://light-spark-master-service:7077
+
+  # --- JUPYTER NOTEBOOK ---
+  light-jupyter-service:
+    build:
+      context: ./build
+      dockerfile: spark-jupyter.Dockerfile
+      target: spark-jupyter # Uses the final stage with Python libs
+    container_name: light-jupyter-container
+    ports:
+      - "8888:8888"
+      - "4040:4040"
+    volumes:
+      - ../notebooks:/opt/bitnami/spark/mapped_notebooks
+    environment:
+      - JUPYTER_TOKEN=password
+      - JUPYTER_LAB_SETTINGS=--notebook-dir=/opt/bitnami/spark/mapped_notebooks
+    networks:
+      - data-exchange
+
+networks:
+  data-exchange:
+    external: true

@@ -1,0 +1,73 @@
+version: '3.8'
+
+networks:
+  data-exchange:
+    external: true
+
+services:
+  spark-master-l:
+    build:
+      context: ./build
+      dockerfile: spark-jupyter.Dockerfile
+      target: spark-base  # <--- Stops at Stage 1 (Small image)
+    # ... rest of config
+    container_name: light-spark-master
+    networks:
+      - data-exchange
+    user: root
+    command: >
+      /opt/bitnami/spark/bin/spark-class org.apache.spark.deploy.master.Master
+      --host spark-master-l
+      --port 7077
+      --webui-port 8080
+    environment:
+      - SPARK_MASTER_HOST=spark-master-l
+      - SPARK_MODE=master
+      - SPARK_DIST_CLASSPATH=/opt/bitnami/spark/jars/*
+      - SPARK_EXTRA_CLASSPATH=/opt/bitnami/spark/jars/*
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+
+  spark-worker-l:
+    build:
+      context: ./build
+      dockerfile: spark-jupyter.Dockerfile
+      target: spark-base  # <--- Stops at Stage 1 (Small image)
+    # ... rest of config
+    container_name: light-spark-worker
+    networks:
+      - data-exchange
+    user: root
+    command: >
+      /opt/bitnami/spark/bin/spark-class org.apache.spark.deploy.worker.Worker
+      spark://spark-master-l:7077
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_MASTER_URL=spark://spark-master-l:7077
+      - SPARK_DIST_CLASSPATH=/opt/bitnami/spark/jars/*
+      - SPARK_EXTRA_CLASSPATH=/opt/bitnami/spark/jars/*
+    depends_on:
+      - spark-master-l
+      
+
+  jupyter-notebook-l:
+    build:
+      context: ./build
+      dockerfile: spark-jupyter.Dockerfile
+      target: spark-jupyter # <--- Goes all the way to Stage 2 (Large image)
+    # ... rest of config
+    container_name: light-jupyter-bitnami
+    networks:
+      - data-exchange
+    ports:
+      - "8888:8888"
+      - "4040:4040"
+    volumes:
+      - ../notebooks:/opt/bitnami/spark/mapped_notebooks
+    environment:
+      - SPARK_DIST_CLASSPATH=/opt/bitnami/spark/jars/*
+      - SPARK_EXTRA_CLASSPATH=/opt/bitnami/spark/jars/*
+      - JUPYTER_TOKEN=password
+      # This flag tells the entrypoint script to pass this extra argument to Jupyter
+      - JUPYTER_LAB_SETTINGS=--notebook-dir=/opt/bitnami/spark/mapped_notebooks
